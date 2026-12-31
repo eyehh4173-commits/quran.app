@@ -1,0 +1,8 @@
+{
+  "appId": "com.quran.azkar.app",
+  "appName": "القرآن الكريم والأذكار",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
