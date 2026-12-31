@@ -1127,6 +1127,44 @@ input[type="range"]{accent-color:var(--gold);width:120px}
 .pw-rule{color:var(--muted);display:flex;align-items:center;gap:5px;transition:.15s}
 .pw-rule.ok{color:var(--success)}
 
+
+/* === Bug Fixes: Vertical Mushaf Overflow & Live Qibla Compass === */
+.mushaf-viewport.vertical-feed{
+  max-height:none !important;
+  overflow-y:visible !important;
+  display:flex;
+  flex-direction:column;
+  gap:20px;
+  padding:4px 0 20px;
+}
+.mushaf-page{
+  flex-shrink:0 !important;
+  height:auto !important;
+  min-height:auto !important;
+  overflow:visible !important;
+  word-wrap:break-word;
+  overflow-wrap:break-word;
+}
+.mushaf-page .mp-body{
+  overflow-wrap:break-word;
+  word-break:normal;
+  max-width:100%;
+  flex:none;
+}
+.compass-ring.aligned{
+  border-color:var(--success) !important;
+  box-shadow:0 0 28px rgba(46,204,113,.45), var(--shadow) !important;
+}
+.qibla-status-pill{
+  display:inline-flex;align-items:center;gap:6px;
+  padding:6px 14px;border-radius:99px;
+  background:var(--bg-2);border:1px solid var(--gold-border);
+  font-size:.82rem;font-weight:700;color:var(--muted);margin-top:8px;
+}
+.qibla-status-pill.aligned{
+  color:var(--success);border-color:var(--success);background:rgba(46,204,113,.12);
+}
+
 </style>
 </head>
 <body>
@@ -1563,9 +1601,11 @@ input[type="range"]{accent-color:var(--gold);width:120px}
         </div>
         <div class="qibla-deg" id="qibla-deg">--°</div>
         <p style="font-size:.84rem;color:var(--muted);margin-top:6px">زاوية القبلة باتجاه عقارب الساعة من الشمال الجغرافي</p>
-        <button class="btn-g" style="margin-top:16px" onclick="detectLocation()">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg> تحديث موقعي وإعادة الحساب
-        </button>
+        <div><span class="qibla-status-pill" id="qibla-live-status">اضغط «تفعيل البوصلة الحية» ثم لف الهاتف</span></div>
+        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px">
+          <button class="btn-g" id="enable-compass-btn" onclick="enableLiveCompass()">تفعيل البوصلة الحية</button>
+          <button class="btn-o" onclick="detectLocation()">تحديث موقعي</button>
+        </div>
       </div>
     </section>
 
@@ -1961,35 +2001,73 @@ function detectLocation(){
 
 
 function calcOfflinePrayerTimes(lat, lon){
+  const method = String((document.getElementById('calc-method') && document.getElementById('calc-method').value) || '5');
+  const school = String((document.getElementById('calc-school') && document.getElementById('calc-school').value) || '0');
   const d = new Date();
-  const start = new Date(d.getFullYear(), 0, 0);
-  const N = Math.floor((d - start) / 86400000);
+  let y = d.getFullYear(), m = d.getMonth() + 1, day = d.getDate();
+
+  // Determine accurate timezone (respecting known regions if device TZ is wrong)
   let tz = -d.getTimezoneOffset() / 60;
-  if (Math.abs(lon - 31.2357) < 3 && Math.abs(lat - 30.0444) < 3) tz = 2; // Cairo / Egypt
-  else if (Math.abs(lon - 39.8) < 8 && Math.abs(lat - 23.0) < 6) tz = 3; // Saudi Arabia
-  else if (Math.abs(lon - 55.27) < 3 && Math.abs(lat - 25.2) < 3) tz = 4; // UAE
-  else if (Math.abs(tz - Math.round(lon / 15)) > 3) tz = Math.round(lon / 15);
+  if (Math.abs(lon - 31.2357) < 4 && Math.abs(lat - 30.0444) < 5){
+    // Egypt uses UTC+2 in winter, UTC+3 during DST (late April to late October)
+    const month = d.getMonth() + 1;
+    tz = (month >= 5 && month <= 10) ? 3 : 2;
+  } else if (Math.abs(lon - 41.0) < 9 && Math.abs(lat - 23.0) < 7){
+    tz = 3; // Saudi Arabia
+  } else if (Math.abs(lon - 55.27) < 4 && Math.abs(lat - 25.2) < 3){
+    tz = 4; // UAE
+  } else if (Math.abs(tz - Math.round(lon / 15)) > 3){
+    tz = Math.round(lon / 15);
+  }
+
+  // Exact NOAA solar position equations
+  if (m <= 2){ y -= 1; m += 12; }
+  const A = Math.floor(y / 100);
+  const B = 2 - A + Math.floor(A / 4);
+  const jd = Math.floor(365.25 * (y + 4716)) + Math.floor(30.6001 * (m + 1)) + day + B - 1524.5;
+  const T = (jd - 2451545.0) / 36525.0;
   const deg = Math.PI / 180;
-  const gamma = (2 * Math.PI / 365) * (N - 1);
-  const eqtime = 229.18 * (0.000075 + 0.001868*Math.cos(gamma) - 0.032077*Math.sin(gamma) - 0.014615*Math.cos(2*gamma) - 0.040849*Math.sin(2*gamma));
-  const decl = 0.006918 - 0.399912*Math.cos(gamma) + 0.070257*Math.sin(gamma) - 0.006758*Math.cos(2*gamma) + 0.000907*Math.sin(2*gamma) - 0.002697*Math.cos(3*gamma) + 0.00148*Math.sin(3*gamma);
-  const noon = 720 - 4*lon - eqtime + tz*60;
-  const ha = (altDeg) => {
-    const cosH = (Math.sin(altDeg*deg) - Math.sin(lat*deg)*Math.sin(decl)) / (Math.cos(lat*deg)*Math.cos(decl));
-    return Math.acos(Math.max(-1, Math.min(1, cosH))) / deg * 4;
+  const L0 = ((280.46646 + 36000.76983 * T) % 360 + 360) % 360;
+  const M = (((357.52911 + 35999.05029 * T) % 360) + 360) % 360 * deg;
+  const e = 0.016708634 - 0.000042037 * T;
+  const C = (1.914602 - 0.004817 * T) * Math.sin(M) + 0.019993 * Math.sin(2*M) + 0.000289 * Math.sin(3*M);
+  const sunLon = (L0 + C) * deg;
+  const obliq = (23.439291 - 0.0130042 * T) * deg;
+  const decl = Math.asin(Math.sin(obliq) * Math.sin(sunLon));
+  const yEq = Math.tan(obliq / 2) ** 2;
+  const L0r = L0 * deg;
+  const eqTime = 4 * (
+    yEq * Math.sin(2 * L0r) - 2 * e * Math.sin(M) +
+    4 * e * yEq * Math.sin(M) * Math.cos(2 * L0r) -
+    0.5 * yEq * yEq * Math.sin(4 * L0r) -
+    1.25 * e * e * Math.sin(2 * M)
+  ) / deg;
+
+  const noon = 720 - 4 * lon - eqTime + tz * 60;
+  const haMin = (altDeg) => {
+    const cosH = (Math.sin(altDeg * deg) - Math.sin(lat * deg) * Math.sin(decl)) / (Math.cos(lat * deg) * Math.cos(decl));
+    return (Math.acos(Math.max(-1, Math.min(1, cosH))) / deg) * 4;
   };
-  const asrAlt = Math.atan(1 / (1 + Math.tan(Math.abs(lat*deg - decl)))) / deg;
-  const fmt = (m) => {
-    const mm = ((Math.round(m) % 1440) + 1440) % 1440;
-    return String(Math.floor(mm/60)).padStart(2,'0') + ':' + String(mm%60).padStart(2,'0');
+
+  let fajrAng = 19.5, ishaAng = 17.5, ishaFixedMin = null;
+  if (method === '4'){ fajrAng = 18.5; ishaFixedMin = 90; } // Umm al-Qura
+  else if (method === '3'){ fajrAng = 18; ishaAng = 17; }   // MWL
+  else if (method === '2'){ fajrAng = 15; ishaAng = 15; }   // ISNA
+
+  const shadowFactor = school === '1' ? 2 : 1;
+  const asrAlt = Math.atan(1 / (shadowFactor + Math.tan(Math.abs(lat * deg - decl)))) / deg;
+  const maghrib = noon + haMin(-0.833);
+  const fmt = (mins) => {
+    const mm = ((Math.round(mins) % 1440) + 1440) % 1440;
+    return String(Math.floor(mm / 60)).padStart(2, '0') + ':' + String(mm % 60).padStart(2, '0');
   };
   return {
-    "الفجر": fmt(noon - ha(-19.5)),
-    "الشروق": fmt(noon - ha(-0.833)),
-    "الظهر": fmt(noon + 2),
-    "العصر": fmt(noon + ha(asrAlt)),
-    "المغرب": fmt(noon + ha(-0.833)),
-    "العشاء": fmt(noon + ha(-17.5))
+    "الفجر": fmt(noon - haMin(-fajrAng)),
+    "الشروق": fmt(noon - haMin(-0.833)),
+    "الظهر": fmt(noon + 1),
+    "العصر": fmt(noon + haMin(asrAlt)),
+    "المغرب": fmt(maghrib),
+    "العشاء": fmt(ishaFixedMin !== null ? maghrib + ishaFixedMin : noon + haMin(-ishaAng))
   };
 }
 
@@ -2103,14 +2181,64 @@ function calcQiblaLocal(lat,lon){
   let brng=Math.atan2(y,x)*180/Math.PI;
   return Math.round(((brng+360)%360)*10)/10;
 }
+
+/* === Live Phone Sensor Qibla Compass === */
+let currentQiblaDeg = 136.1;
+let compassListening = false;
 function applyQiblaUI(deg){
-  const degEl=document.getElementById('qibla-deg');
-  const miniEl=document.getElementById('qibla-mini');
-  const needleEl=document.getElementById('qibla-needle');
-  if(degEl) degEl.textContent=`${deg}°`;
-  if(miniEl) miniEl.textContent=`${deg}°`;
-  if(needleEl) needleEl.style.transform=`rotate(${deg}deg)`;
+  currentQiblaDeg = deg;
+  const degEl = document.getElementById('qibla-deg');
+  const miniEl = document.getElementById('qibla-mini');
+  const needleEl = document.getElementById('qibla-needle');
+  if(degEl) degEl.textContent = `${deg}°`;
+  if(miniEl) miniEl.textContent = `${deg}°`;
+  if(needleEl && !compassListening) needleEl.style.transform = `rotate(${deg}deg)`;
 }
+function handleDeviceOrientation(e){
+  let heading = null;
+  if(typeof e.webkitCompassHeading === 'number'){
+    heading = e.webkitCompassHeading;
+  }else if(e.alpha !== null && e.alpha !== undefined){
+    heading = (360 - e.alpha) % 360;
+  }
+  if(heading === null || isNaN(heading)) return;
+  const rel = ((currentQiblaDeg - heading) % 360 + 360) % 360;
+  const needle = document.getElementById('qibla-needle');
+  const ring = document.querySelector('.compass-ring');
+  const st = document.getElementById('qibla-live-status');
+  if(needle) needle.style.transform = `rotate(${rel}deg)`;
+  const diff = Math.min(rel, 360 - rel);
+  const aligned = diff <= 7;
+  if(ring) ring.classList.toggle('aligned', aligned);
+  if(st){
+    st.classList.toggle('aligned', aligned);
+    st.textContent = aligned
+      ? '✓ ممتاز! أنت الآن في اتجاه القبلة تمامًا'
+      : `لف الهاتف نحو السهم الذهبي (زاوية الاتجاه: ${Math.round(heading)}°)`;
+  }
+}
+async function enableLiveCompass(){
+  const st = document.getElementById('qibla-live-status');
+  try{
+    if(typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function'){
+      const resp = await DeviceOrientationEvent.requestPermission();
+      if(resp !== 'granted'){
+        if(st) st.textContent = 'لم يتم السماح بمستشعر البوصلة';
+        return;
+      }
+    }
+    if(!compassListening){
+      window.addEventListener('deviceorientationabsolute', handleDeviceOrientation, true);
+      window.addEventListener('deviceorientation', handleDeviceOrientation, true);
+      compassListening = true;
+    }
+    if(st) st.textContent = 'البوصلة الحية تعمل الآن — لف الهاتف على سطح أفقي';
+    showToast('تم تفعيل البوصلة الحية بنجاح');
+  }catch(err){
+    if(st) st.textContent = 'جهازك لا يدعم مستشعر البوصلة، استخدم الزاوية المعروضة من الشمال';
+  }
+}
+
 async function fetchQibla(lat=userLat,lon=userLon){
   // Set local spherical calculation immediately so the compass is never blank
   applyQiblaUI(calcQiblaLocal(lat,lon));
@@ -2531,20 +2659,97 @@ function updateAudioBtnUI(isPlaying){
     : '<i class="fas fa-play"></i> تشغيل';
 }
 
-qAudio.addEventListener('play', ()=>updateAudioBtnUI(true));
-qAudio.addEventListener('pause', ()=>updateAudioBtnUI(false));
-qAudio.addEventListener('ended', ()=>{updateAudioBtnUI(false);});
-qAudio.addEventListener('error', ()=>{
-  const s = getSurahForPage(pg);
-  const fallback = `https://cdn.islamic.network/quran/audio-surah/128/ar.alafasy/${s[0]}.mp3`;
-  if(qAudio.src !== fallback){
-    qAudio.src = fallback;
-    qAudio.play().catch(()=>{});
-    showToast('تم التحويل إلى مصدر احتياطي للتلاوة');
-  }else{
-    updateAudioBtnUI(false);
-    showToast('تعذّر تشغيل الصوت حاليًا، تحقق من اتصال الإنترنت');
+let audioStallTimer = null;
+let audioRetryCount = 0;
+let userWantedPlay = false;
+
+function updateMediaSession(surahName, recLabel){
+  try{
+    if('mediaSession' in navigator){
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: `سورة ${surahName}`,
+        artist: recLabel || 'القرآن الكريم',
+        album: 'القرآن الكريم والأذكار'
+      });
+      navigator.mediaSession.setActionHandler('play', ()=>qAudio.play().catch(()=>{}));
+      navigator.mediaSession.setActionHandler('pause', ()=>{userWantedPlay=false;qAudio.pause();});
+    }
+  }catch(e){}
+}
+
+qAudio.addEventListener('play', ()=>{
+  userWantedPlay = true;
+  audioRetryCount = 0;
+  clearTimeout(audioStallTimer);
+  updateAudioBtnUI(true);
+});
+qAudio.addEventListener('playing', ()=>{
+  clearTimeout(audioStallTimer);
+  updateAudioBtnUI(true);
+});
+qAudio.addEventListener('pause', ()=>{
+  clearTimeout(audioStallTimer);
+  if(!qAudio.ended) updateAudioBtnUI(false);
+});
+qAudio.addEventListener('waiting', ()=>{
+  if(!userWantedPlay) return;
+  clearTimeout(audioStallTimer);
+  audioStallTimer = setTimeout(()=>recoverAudioStream(), 6000);
+});
+qAudio.addEventListener('stalled', ()=>{
+  if(!userWantedPlay) return;
+  clearTimeout(audioStallTimer);
+  audioStallTimer = setTimeout(()=>recoverAudioStream(), 4500);
+});
+qAudio.addEventListener('ended', ()=>{
+  updateAudioBtnUI(false);
+  // Auto-advance to next Surah seamlessly
+  const cur = getSurahForPage(pg);
+  if(cur && cur[0] < 114){
+    const nextS = SURAH_PAGES.find(x=>x[0] === cur[0] + 1);
+    if(nextS){
+      goPg(nextS[2]);
+      setTimeout(()=>playCurrentSurah(true), 300);
+      showToast(`الانتقال التلقائي إلى سورة ${nextS[1]}`);
+    }
   }
+});
+function recoverAudioStream(){
+  if(!userWantedPlay) return;
+  const savedTime = qAudio.currentTime || 0;
+  if(audioRetryCount < 2){
+    audioRetryCount++;
+    showToast('جاري إعادة الاتصال بالتلاوة...');
+    const src = qAudio.src;
+    qAudio.load();
+    if(savedTime > 2){
+      qAudio.addEventListener('loadedmetadata', function resume(){
+        qAudio.removeEventListener('loadedmetadata', resume);
+        try{ qAudio.currentTime = savedTime; }catch(e){}
+        qAudio.play().catch(()=>{});
+      });
+    }else{
+      qAudio.play().catch(()=>{});
+    }
+    return;
+  }
+  const sInfo = getSurahForPage(pg);
+  const fallback = `https://cdn.islamic.network/quran/audio-surah/128/ar.alafasy/${sInfo[0]}.mp3`;
+  if(qAudio.src !== fallback){
+    audioRetryCount = 0;
+    qAudio.src = fallback;
+    qAudio.load();
+    qAudio.play().catch(()=>{});
+    showToast('تم التحويل إلى سيرفر احتياطي مستقر');
+  }else{
+    userWantedPlay = false;
+    updateAudioBtnUI(false);
+    showToast('انقطع الإنترنت، اضغط تشغيل عند عودة الاتصال');
+  }
+}
+qAudio.addEventListener('error', ()=>{
+  if(!userWantedPlay) return;
+  recoverAudioStream();
 });
 
 function getReciterDirectUrl(reciterKey, surahNum){
@@ -2563,7 +2768,9 @@ function playCurrentSurah(forceReload=false){
     qAudio.src = getReciterDirectUrl(reciter, s[0]);
     qAudio.load();
   }
-  document.getElementById('audio-title').innerHTML = `<i class="fas fa-volume-high"></i> سورة ${s[1]} • ${recLabel}`;
+  userWantedPlay = true;
+  document.getElementById('audio-title').innerHTML = `سورة ${s[1]} • ${recLabel}`;
+  updateMediaSession(s[1], recLabel);
   const playPromise = qAudio.play();
   if(playPromise !== undefined){
     playPromise.then(()=>updateAudioBtnUI(true)).catch(()=>{
@@ -2586,6 +2793,8 @@ function togglePlayPause(){
 }
 
 function stopAudio(){
+  userWantedPlay = false;
+  clearTimeout(audioStallTimer);
   qAudio.pause();
   qAudio.currentTime = 0;
   updateAudioBtnUI(false);
